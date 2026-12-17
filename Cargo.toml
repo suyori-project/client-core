@@ -1,0 +1,34 @@
+[package]
+name = "suyori-client-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+description = "Portable client core library for Suyori: capability presets, PKCE/session tracking, offline progress queue, Watch Together clock sync, and typed ConnectRPC client."
+repository = "https://github.com/suyori-project/client-core"
+homepage = "https://github.com/suyori-project/docs"
+keywords = ["suyori", "client", "connectrpc", "playback", "media"]
+categories = ["api-bindings", "network-programming"]
+
+[features]
+default = ["native-http"]
+native-http = ["suyori-contracts/client", "dep:http"]
+
+[dependencies]
+base64 = "0.22"
+getrandom = "0.4"
+http = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+suyori-contracts = { version = "0.1.0", git = "https://github.com/suyori-project/sdk-rust", rev = "df1619814c5ca4120f066ac4f7e5702a2e80d9fd", default-features = false, features = ["json"] }
+thiserror = "2"
+time = { version = "0.3", features = ["serde-well-known", "formatting", "parsing"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[[test]]
+name = "client_integration"
+required-features = ["native-http"]
