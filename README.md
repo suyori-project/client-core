@@ -1,5 +1,7 @@
 # Suyori Client Core
 
+> **Status:** Pre-alpha library — paused pending Milestone 1. Core PKCE, offline queue, and Watch Together clock math are unit-tested, while `SuyoriClient` currently supports plaintext HTTP only (no TLS), lacks token storage/refresh, and has no UniFFI or WebAssembly bindings yet. See [issue #1](https://github.com/suyori-project/client-core/issues/1) and the [Suyori Roadmap](https://github.com/orgs/suyori-project/projects/1).
+
 Portable Rust client core library for [Suyori](https://github.com/suyori-project), dual-licensed under `MIT OR Apache-2.0`.
 
 `suyori-client-core` provides shared client-side primitives built on top of [`suyori-contracts`](https://github.com/suyori-project/sdk-rust) and [`suyori-project/contracts`](https://github.com/suyori-project/contracts), designed to run cleanly across Web/WASM, Desktop, and Android targets.
