@@ -10,6 +10,7 @@ use suyori_contracts::suyori::api::v1::SessionTokens;
 use time::{Duration, OffsetDateTime};
 
 use crate::ClientCoreError;
+use zeroize::Zeroize;
 
 const PKCE_MIN_VERIFIER_LEN: usize = 43;
 const PKCE_MAX_VERIFIER_LEN: usize = 128;
@@ -75,6 +76,12 @@ impl PkcePair {
     /// Return the derived PKCE `code_challenge` for `AuthService.BeginLogin`.
     pub fn challenge(&self) -> &str {
         &self.challenge
+    }
+}
+
+impl Drop for PkcePair {
+    fn drop(&mut self) {
+        self.verifier.zeroize();
     }
 }
 
@@ -193,6 +200,13 @@ impl SessionTracker {
     /// Format the HTTP `Authorization` header value (`Bearer <token>`).
     pub fn authorization_header(&self) -> String {
         format!("Bearer {}", self.access_token)
+    }
+}
+
+impl Drop for SessionTracker {
+    fn drop(&mut self) {
+        self.access_token.zeroize();
+        self.refresh_token.zeroize();
     }
 }
 

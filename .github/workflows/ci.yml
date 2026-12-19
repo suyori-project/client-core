@@ -12,3 +12,37 @@ jobs:
 
   hygiene:
     uses: suyori-project/.github/.github/workflows/reusable-public-hygiene.yml@main
+
+  native:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            bindings/android
+      - name: Check transport-independent client
+        run: |
+          cargo clippy --all-targets --locked --no-default-features -- -D warnings
+          cargo test --no-default-features --locked
+      - name: Check Android adapter and Kotlin generator
+        working-directory: bindings/android
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets --all-features --locked -- -D warnings
+      - name: Verify Android adapter licenses and advisories
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: bindings/android/Cargo.toml
+          arguments: --all-features --config bindings/android/deny.toml
+      - name: Call the native library from generated Kotlin
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libjna-java
+          bash bindings/android/test-kotlin.sh
