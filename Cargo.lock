@@ -814,7 +814,7 @@ dependencies = [
 [[package]]
 name = "suyori-contracts"
 version = "0.1.0"
-source = "git+https://github.com/suyori-project/sdk-rust?rev=df1619814c5ca4120f066ac4f7e5702a2e80d9fd#df1619814c5ca4120f066ac4f7e5702a2e80d9fd"
+source = "git+https://github.com/suyori-project/sdk-rust?rev=706f8c5fb770a03749eb78b8d5dd9d7991fd05d8#706f8c5fb770a03749eb78b8d5dd9d7991fd05d8"
 dependencies = [
  "buffa",
  "buffa-types",

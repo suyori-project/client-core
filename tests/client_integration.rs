@@ -60,7 +60,36 @@ impl MockPublicApi {
     }
 }
 
+// Keep unused methods explicit when extending the public API exercised by this fixture.
+macro_rules! unsupported_rpc {
+    ($method:ident, $request:ident, $response:ident) => {
+        async fn $method<'a>(
+            &'a self,
+            _ctx: RequestContext,
+            _request: ServiceRequest<'_, suyori_contracts::suyori::api::v1::$request>,
+        ) -> ServiceResult<
+            impl Encodable<suyori_contracts::suyori::api::v1::$response> + Send + use<'a>,
+        > {
+            Err::<Response<suyori_contracts::suyori::api::v1::$response>, _>(
+                ConnectError::unimplemented(stringify!($method)),
+            )
+        }
+    };
+}
+
 impl AuthService for MockPublicApi {
+    unsupported_rpc!(
+        refresh_session,
+        RefreshSessionRequest,
+        RefreshSessionResponse
+    );
+    unsupported_rpc!(logout, LogoutRequest, LogoutResponse);
+    unsupported_rpc!(
+        get_current_user,
+        GetCurrentUserRequest,
+        GetCurrentUserResponse
+    );
+
     async fn list_auth_providers<'a>(
         &'a self,
         _ctx: RequestContext,
@@ -142,6 +171,9 @@ impl AuthService for MockPublicApi {
 }
 
 impl ProfileService for MockPublicApi {
+    unsupported_rpc!(update_profile, UpdateProfileRequest, UpdateProfileResponse);
+    unsupported_rpc!(delete_profile, DeleteProfileRequest, DeleteProfileResponse);
+
     async fn list_profiles<'a>(
         &'a self,
         ctx: RequestContext,
@@ -210,6 +242,22 @@ impl ProfileService for MockPublicApi {
 }
 
 impl LibraryService for MockPublicApi {
+    unsupported_rpc!(
+        delete_library_entry,
+        DeleteLibraryEntryRequest,
+        DeleteLibraryEntryResponse
+    );
+    unsupported_rpc!(
+        list_sync_conflicts,
+        ListSyncConflictsRequest,
+        ListSyncConflictsResponse
+    );
+    unsupported_rpc!(
+        trigger_library_sync,
+        TriggerLibrarySyncRequest,
+        TriggerLibrarySyncResponse
+    );
+
     async fn get_library_entry<'a>(
         &'a self,
         _ctx: RequestContext,
@@ -346,6 +394,13 @@ impl ViewService for MockPublicApi {
 }
 
 impl PlaybackService for MockPublicApi {
+    unsupported_rpc!(fetch_subtitle, FetchSubtitleRequest, FetchSubtitleResponse);
+    unsupported_rpc!(
+        stop_playback_session,
+        StopPlaybackSessionRequest,
+        StopPlaybackSessionResponse
+    );
+
     async fn resolve_playback<'a>(
         &'a self,
         _ctx: RequestContext,
@@ -386,6 +441,8 @@ impl PlaybackService for MockPublicApi {
 }
 
 impl WatchTogetherService for MockPublicApi {
+    unsupported_rpc!(get_server_time, GetServerTimeRequest, GetServerTimeResponse);
+
     async fn create_watch_together_room<'a>(
         &'a self,
         _ctx: RequestContext,
