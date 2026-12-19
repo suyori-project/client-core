@@ -79,6 +79,18 @@ impl ClientCapabilitiesBuilder {
         self
     }
 
+    /// Set the highest reliably decodable video bit depth, such as 8 or 10.
+    pub fn max_bit_depth(mut self, max_bit_depth: u32) -> Self {
+        self.inner.max_bit_depth = max_bit_depth;
+        self
+    }
+
+    /// Declare support for per-stream request headers.
+    pub fn supports_custom_headers(mut self, supported: bool) -> Self {
+        self.inner.supports_custom_headers = supported;
+        self
+    }
+
     /// Set maximum audio channel count supported directly (e.g. `2`, `6`, `8`).
     pub fn max_audio_channels(mut self, max_audio_channels: u32) -> Self {
         self.inner.max_audio_channels = max_audio_channels;
@@ -163,6 +175,8 @@ pub fn desktop_libmpv(client_id: impl Into<String>) -> ClientCapabilities {
         ])
         .max_height(2160)
         .max_audio_channels(8)
+        .max_bit_depth(10)
+        .supports_custom_headers(true)
         .supports_embedded_fonts(true)
         .supports_chapters(true)
         .supports_direct_redirect(true)
@@ -185,7 +199,9 @@ pub fn android_media3(client_id: impl Into<String>) -> ClientCapabilities {
         ])
         .max_height(2160)
         .max_audio_channels(6)
-        .supports_embedded_fonts(true)
+        .max_bit_depth(10)
+        .supports_custom_headers(true)
+        .supports_embedded_fonts(false)
         .supports_chapters(true)
         .supports_direct_redirect(true)
         .build()
@@ -229,6 +245,7 @@ mod tests {
         assert!(desktop.direct_containers.contains(&"mkv".to_owned()));
         assert!(supports_ass_subtitles(&desktop));
         assert_eq!(desktop.max_audio_channels, 8);
+        assert_eq!(desktop.max_bit_depth, 10);
         assert!(
             desktop
                 .hdr_profiles
@@ -240,6 +257,8 @@ mod tests {
         assert_eq!(android.player_engine, "media3_exoplayer");
         assert!(supports_ass_subtitles(&android));
         assert_eq!(android.max_audio_channels, 6);
+        assert_eq!(android.max_bit_depth, 10);
+        assert!(!android.supports_embedded_fonts);
     }
 
     #[test]

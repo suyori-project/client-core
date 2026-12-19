@@ -1,49 +1,57 @@
 # Suyori Client Core
 
-> **Status:** Pre-alpha library — paused pending Milestone 1. Core PKCE, offline queue, and Watch Together clock math are unit-tested, while `SuyoriClient` currently supports plaintext HTTP only (no TLS), lacks token storage/refresh, and has no UniFFI or WebAssembly bindings yet. See [issue #1](https://github.com/suyori-project/client-core/issues/1) and the [Suyori Roadmap](https://github.com/orgs/suyori-project/projects/1).
+Shared Rust primitives for Suyori desktop and Android clients. The desktop client uses Rust directly. Android calls a separate [UniFFI adapter](bindings/android) from Kotlin. The web client uses TypeScript.
 
-Portable Rust client core library for [Suyori](https://github.com/suyori-project), dual-licensed under `MIT OR Apache-2.0`.
+This library is pre-alpha. Follow [issue #1](https://github.com/suyori-project/client-core/issues/1) for native integration status and the [deploy test](https://github.com/suyori-project/deploy/issues/5) for cross-component verification.
 
-`suyori-client-core` provides shared client-side primitives built on top of [`suyori-contracts`](https://github.com/suyori-project/sdk-rust) and [`suyori-project/contracts`](https://github.com/suyori-project/contracts), designed to run cleanly across Web/WASM, Desktop, and Android targets.
+## Desktop sign-in
 
-## Modules
-
-- **`capabilities`** — Declarative `ClientCapabilities` builder and device presets (`webgpu_jassub`, `browser_video_fallback`, `desktop_libmpv`, `android_media3`).
-- **`offline_queue`** — Serializable `OfflineProgressQueue` with UUIDv7 `idempotency_key` generation, in-place coalescing of repeated episode progress and library updates, ordered drain/ack, and exponential retry backoff.
-- **`watch_together`** — `WatchTogetherClockSync` for projecting authoritative room playback position, estimating clock offset, and recommending in-sync, soft playback-rate nudge, pause/play, or hard-seek actions.
-- **`session`** — RFC 7636 PKCE S256 verifier/challenge generator and session token expiration tracker with redacted `Debug` output.
-- **`client`** *(optional `native-http` feature, enabled by default)* — Typed ConnectRPC facade (`SuyoriClient<T>`) wrapping `AuthService`, `ProfileService`, `LibraryService`, `MediaService`, `ViewService`, `PlaybackService`, and `WatchTogetherService` over either `HttpClient` or in-memory `ServiceTransport`.
-
-## Feature Flags
-
-- `native-http` *(default)* — Enables `SuyoriClient<T>` and ConnectRPC HTTP transport bindings.
-- Build with `--no-default-features` for lightweight Web/WASM or custom-transport targets that only need capabilities, PKCE/session tracking, offline queue, Watch Together clock sync, and contract models.
-
-## Quickstart
+The default `native-http` feature provides typed [ConnectRPC clients](https://github.com/suyori-project/sdk-rust) and a session manager. `connect_https` uses system trust roots. For an internal certificate authority, use `connect_https_with_ca` with a trusted PEM bundle. This replaces the set of roots for that client.
 
 ```rust
-use suyori_client_core::capabilities::desktop_libmpv;
-use suyori_client_core::session::PkcePair;
+use suyori_client_core::client::SuyoriClient;
+use suyori_client_core::native::{MemoryStore, NativeSession};
 
-let caps = desktop_libmpv("desktop-main");
-assert!(caps.supports_embedded_fonts);
-
-let pkce = PkcePair::generate().expect("system CSPRNG");
-assert_eq!(pkce.method(), "S256");
+let client = SuyoriClient::connect_https("https://media.example.org")?;
+let mut session = NativeSession::new(client, MemoryStore::default())?;
+let url = session.begin_login("identity_oidc", "org.example.app:/callback").await?;
 ```
 
-## Validation
+Validate the authorization URL against your configured identity provider and open it in the system browser. At the registered callback, pass the authorization code and state to `session.finish_login(&code, &state).await?`. Each attempt has a single-use S256 verifier. The app must keep the session object alive across the callback.
 
-```bash
+Call `session.authenticated().await?` before an operation to get a bearer client. It rotates credentials when expiry is within 60 seconds. Call `session.refresh().await?` on an early authentication rejection. Share one session owner across requests to serialize rotation. `session.logout().await` attempts remote revocation and clears local credentials even on network failure.
+
+`MemoryStore` keeps credentials for this process. For persistent sign-in, implement `SessionStore` using the system credential manager or use `EncryptedFileStore` with a dedicated random key retrieved from it. Keep the file in private app data. Use separate storage per server and account. Do not log bearer headers, OAuth callback URLs or store records.
+
+## Playback and offline writes
+
+Build the `client` field of `ResolvePlayback` using `capabilities::desktop_libmpv` or a device-specific `ClientCapabilitiesBuilder`. Advertise only formats and decoding limits available to the player.
+
+Use a separate `OfflineProgressQueue` for each server, user and profile. Persist its JSON in protected app storage after every change, then call `flush_offline_queue` on the authenticated client when the network returns. Retries retain the same idempotency key and recording time. A newer position supersedes a pending one. Permanent rejections are counted in the drain report.
+
+Partial episode positions use `ReportPlaybackProgress`. At Core's 85% completion threshold, an explicitly unwatched episode uses `MarkEpisodeWatched` with the flag set to false so a seek to the credits cannot complete it. Standalone movies use an empty episode identifier in the queue. Core applies its playback completion policy to those reports.
+
+The transport-independent `--no-default-features` build provides the same queue, capability builders, PKCE, session expiry tracking and Watch Together clock synchronization.
+
+## Build and verify
+
+```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo check --no-default-features --locked
 cargo test --no-default-features --locked
+cargo deny check
+bash bindings/android/test-kotlin.sh
 ```
 
-## Documentation & Contributing
+The [native socket test](examples/native_gate) needs an isolated [Suyori deployment](https://github.com/suyori-project/deploy) with its test identity provider, a private TLS CA, short-lived bearer authentication and the native playback fixtures. It signs in as a test user and writes playback progress.
 
-- Architecture and client documentation: [`suyori-project/docs`](https://github.com/suyori-project/docs).
-- Wire contracts and schemas: [`suyori-project/contracts`](https://github.com/suyori-project/contracts).
-- Contribution guidelines: [CONTRIBUTING.md](https://github.com/suyori-project/.github/blob/main/CONTRIBUTING.md).
+```sh
+cargo run --locked --example native_gate -- \
+  https://127.0.0.1:8443 /path/to/ca.pem http://127.0.0.1:4000 \
+  desktop-capabilities.json android-capabilities.json
+```
+
+The last two paths are protobuf JSON capability exports from the applications. Omit both to exercise the library presets. The test waits for real bearer expiry and checks that the original credential is rejected before refreshing.
+
+For wire definitions, see [Suyori contracts](https://github.com/suyori-project/contracts). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency licenses.

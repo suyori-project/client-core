@@ -1,0 +1,3 @@
+[bindings.kotlin]
+package_name = "org.suyori.client.core"
+cdylib_name = "suyori_client_core"

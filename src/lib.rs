@@ -1,7 +1,7 @@
 //! Portable client core library for Suyori.
 //!
 //! `suyori-client-core` provides platform-neutral client primitives layered directly on top of
-//! [`suyori_contracts`]:
+//! [`suyori_contracts`].
 //!
 //! - [`capabilities`] — Declarative [`ClientCapabilities`](suyori_contracts::suyori::common::v1::ClientCapabilities)
 //!   builders and target presets (`webgpu_jassub`, `browser_video_fallback`, `desktop_libmpv`,
@@ -11,8 +11,9 @@
 //! - [`watch_together`] — [`WatchTogetherClockSync`](watch_together::WatchTogetherClockSync) for
 //!   authoritative position projection, RTT clock-offset estimation, and drift correction.
 //! - [`session`] — RFC 7636 PKCE S256 generation and redacted session token expiry tracking.
-//! - [`client`] *(feature `native-http`, enabled by default)* — Typed ConnectRPC facade
-//!   [`SuyoriClient`](client::SuyoriClient) wrapping all seven Suyori public API services.
+//!
+//! The default `native-http` feature adds the typed HTTPS client and a native
+//! sign-in manager with protected session storage and automatic bearer rotation.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -23,6 +24,8 @@ pub mod capabilities;
 #[cfg(feature = "native-http")]
 pub mod client;
 pub mod error;
+#[cfg(feature = "native-http")]
+pub mod native;
 pub mod offline_queue;
 pub mod session;
 pub mod watch_together;

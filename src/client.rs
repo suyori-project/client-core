@@ -20,7 +20,10 @@ use suyori_contracts::suyori::api::v1::{
 use time::OffsetDateTime;
 
 use crate::ClientCoreError;
-use crate::offline_queue::{DrainAction, DrainReport, OfflineMutation, OfflineProgressQueue};
+use crate::offline_queue::{DrainAction, DrainReport, OfflineProgressQueue, Replay};
+use rustls::pki_types::{CertificateDer, pem::PemObject};
+use std::sync::Arc;
+use suyori_contracts::connectrpc::rustls;
 
 /// Typed ConnectRPC client facade for the Suyori public client API (`suyori.api.v1`).
 #[derive(Clone)]
@@ -37,9 +40,44 @@ pub struct SuyoriClient<T> {
 }
 
 impl SuyoriClient<HttpClient> {
+    /// Connect over HTTPS using the operating system's trusted roots.
+    pub fn connect_https(base_url: &str) -> Result<Self, ClientCoreError> {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        Self::with_roots(base_url, roots)
+    }
+
+    /// Connect over HTTPS trusting only the supplied PEM bundle.
+    /// Hostname, chain and validity checks apply to every connection.
+    pub fn connect_https_with_ca(base_url: &str, pem: &[u8]) -> Result<Self, ClientCoreError> {
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in CertificateDer::pem_slice_iter(pem) {
+            roots
+                .add(cert.map_err(|_| ClientCoreError::Tls)?)
+                .map_err(|_| ClientCoreError::Tls)?;
+        }
+        Self::with_roots(base_url, roots)
+    }
+
+    fn with_roots(base_url: &str, roots: rustls::RootCertStore) -> Result<Self, ClientCoreError> {
+        let base_uri = parse_base_uri(base_url, "https")?;
+        if roots.is_empty() {
+            return Err(ClientCoreError::Tls);
+        }
+        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|_| ClientCoreError::Tls)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        let config = ClientConfig::new(base_uri).with_protocol(Protocol::Connect);
+        Ok(Self::new(HttpClient::with_tls(Arc::new(tls)), config))
+    }
+
     /// Construct a plaintext HTTP ConnectRPC client targeting `base_url` (e.g. `http://127.0.0.1:8080`).
     pub fn connect_plaintext(base_url: &str) -> Result<Self, ClientCoreError> {
-        let base_uri = parse_base_uri(base_url)?;
+        let base_uri = parse_base_uri(base_url, "http")?;
         let config = ClientConfig::new(base_uri).with_protocol(Protocol::Connect);
         Ok(Self::new(HttpClient::plaintext(), config))
     }
@@ -48,7 +86,7 @@ impl SuyoriClient<HttpClient> {
 impl SuyoriClient<ServiceTransport<ConnectRpcService<Router>>> {
     /// Construct an in-memory ConnectRPC client backed directly by a [`Router`] with zero sockets.
     pub fn in_memory(router: Router) -> Result<Self, ClientCoreError> {
-        let base_uri = parse_base_uri("http://localhost")?;
+        let base_uri = parse_base_uri("http://localhost", "http")?;
         let config = ClientConfig::new(base_uri).with_protocol(Protocol::Connect);
         let transport = ServiceTransport::new(ConnectRpcService::new(router));
         Ok(Self::new(transport, config))
@@ -146,7 +184,7 @@ where
         &self.watch_together
     }
 
-    /// Replay every ready mutation in an [`OfflineProgressQueue`] against `LibraryService`.
+    /// Replay every ready mutation in an [`OfflineProgressQueue`] using the appropriate playback or library RPC.
     pub async fn flush_offline_queue(
         &self,
         queue: &mut OfflineProgressQueue,
@@ -154,41 +192,45 @@ where
     ) -> DrainReport {
         queue
             .flush_with(now, |item| async move {
-                let result = match item.payload {
-                    OfflineMutation::EpisodeProgress(ep) => self
-                        .library
-                        .mark_episode_watched(
-                            ep.to_mark_episode_watched_request(item.idempotency_key),
-                        )
+                let result = match item.request() {
+                    Ok(Replay::Progress(req)) => self
+                        .playback
+                        .report_playback_progress(req)
                         .await
                         .map(|_| ()),
-                    OfflineMutation::LibraryUpdate(upd) => self
-                        .library
-                        .update_library_entry(
-                            upd.to_update_library_entry_request(item.idempotency_key),
-                        )
-                        .await
-                        .map(|_| ()),
+                    Ok(Replay::Watched(req)) => {
+                        self.library.mark_episode_watched(req).await.map(|_| ())
+                    }
+                    Ok(Replay::Library(req)) => {
+                        self.library.update_library_entry(req).await.map(|_| ())
+                    }
+                    Err(_) => return DrainAction::Drop("invalid mutation".to_owned()),
                 };
 
                 match result {
                     Ok(()) => DrainAction::Ack,
-                    Err(err) => DrainAction::Retry(err.to_string()),
+                    Err(err) => DrainAction::for_error(err.code),
                 }
             })
             .await
     }
 }
 
-fn parse_base_uri(base_url: &str) -> Result<Uri, ClientCoreError> {
+fn parse_base_uri(base_url: &str, scheme: &str) -> Result<Uri, ClientCoreError> {
+    let invalid = || {
+        ClientCoreError::InvalidUri(format!(
+            "expected a {scheme} endpoint without credentials, query or fragment"
+        ))
+    };
     let trimmed = base_url.trim().trim_end_matches('/');
-    let uri: Uri = trimmed
-        .parse()
-        .map_err(|err| ClientCoreError::InvalidUri(format!("{err}")))?;
-    if uri.scheme().is_none() || uri.authority().is_none() {
-        return Err(ClientCoreError::InvalidUri(
-            "URI must include scheme and host (e.g. http://127.0.0.1:8080)".to_owned(),
-        ));
+    let uri: Uri = trimmed.parse().map_err(|_| invalid())?;
+    if uri.scheme_str() != Some(scheme)
+        || uri.host().is_none_or(str::is_empty)
+        || uri.authority().is_some_and(|a| a.as_str().contains('@'))
+        || uri.query().is_some()
+        || trimmed.contains('#')
+    {
+        return Err(invalid());
     }
     Ok(uri)
 }

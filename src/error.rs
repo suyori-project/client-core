@@ -36,6 +36,30 @@ pub enum ClientCoreError {
     #[error("serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
 
+    /// System trust anchors or the supplied CA bundle are unusable.
+    #[cfg(feature = "native-http")]
+    #[error("unable to configure TLS trust roots")]
+    Tls,
+
+    /// Native authorization flow state, verifier or callback was invalid.
+    #[cfg(feature = "native-http")]
+    #[error("invalid or expired login attempt")]
+    Login,
+
+    /// No valid session exists and a new interactive login is needed.
+    #[cfg(feature = "native-http")]
+    #[error("sign in required")]
+    SignInRequired,
+
+    /// The protected session store failed or contained invalid data.
+    #[cfg(feature = "native-http")]
+    #[error("session storage failed")]
+    Storage,
+
+    /// A local queue entry cannot be replayed safely.
+    #[error("invalid offline mutation")]
+    InvalidMutation,
+
     /// ConnectRPC client call failed.
     #[cfg(feature = "native-http")]
     #[error("RPC error: {0}")]
