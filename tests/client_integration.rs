@@ -43,6 +43,7 @@ use time::{Duration, OffsetDateTime};
 
 #[derive(Default)]
 struct MockPublicApi {
+    calls: Mutex<wire::Calls>,
     seen_idempotency_keys: Mutex<Vec<String>>,
     seen_auth_headers: Mutex<Vec<Option<String>>>,
 }
@@ -81,6 +82,11 @@ macro_rules! unsupported_rpc {
 mod accounts;
 #[path = "client_integration/media.rs"]
 mod media;
+
+#[path = "client_integration/playback.rs"]
+mod playback;
+#[path = "client_integration/wire.rs"]
+mod wire;
 
 #[tokio::test]
 async fn suyori_client_in_memory_exercises_all_seven_services_and_offline_flush() {

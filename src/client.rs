@@ -5,6 +5,8 @@
 //! while tests and embedded callers can exercise the exact same typed client against an in-memory
 //! [`ServiceTransport`].
 
+mod discovery;
+
 use std::time::Duration;
 
 use http::header::{AUTHORIZATION, HeaderValue};

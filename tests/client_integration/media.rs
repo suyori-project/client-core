@@ -1,5 +1,10 @@
 //! Library, catalog, playback and Watch Together fixtures.
 use super::*;
+use suyori_contracts::suyori::api::v1::{
+    AiringScheduleEntry, GetAiringScheduleRequest, GetAiringScheduleResponse,
+};
+use suyori_contracts::suyori::common::v1::{EpisodeRef, PageResponse};
+use suyori_contracts::suyori::plugin::v1::EpisodeMetadata;
 
 impl LibraryService for MockPublicApi {
     unsupported_rpc!(
@@ -91,7 +96,69 @@ impl LibraryService for MockPublicApi {
     }
 }
 
+fn title(profile_id: Option<String>) -> CanonicalMedia {
+    CanonicalMedia {
+        r#ref: MessageField::some(CanonicalRef {
+            canonical_id: "media".into(),
+            domain: MediaDomain::Anime.into(),
+            ..Default::default()
+        }),
+        profile_entry: profile_id
+            .map(|profile_id| LibraryEntry {
+                profile_id,
+                status: WatchStatus::Watching.into(),
+                progress_count: 4,
+                ..Default::default()
+            })
+            .into(),
+        ..Default::default()
+    }
+}
+
 impl MediaService for MockPublicApi {
+    async fn get_airing_schedule<'a>(
+        &'a self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, GetAiringScheduleRequest>,
+    ) -> ServiceResult<impl Encodable<GetAiringScheduleResponse> + Send + use<'a>> {
+        self.record_auth(&ctx);
+        let req = request.to_owned_message();
+        self.calls
+            .lock()
+            .expect("calls")
+            .schedules
+            .push(req.clone());
+        let entry = AiringScheduleEntry {
+            media: MessageField::some(title(req.profile_id)),
+            episode: MessageField::some(EpisodeMetadata {
+                episode_ref: MessageField::some(EpisodeRef {
+                    canonical_episode_id: "episode".into(),
+                    canonical_media_id: "media".into(),
+                    episode_number: 5,
+                    ..Default::default()
+                }),
+                aired_at: req.start_at,
+                is_filler: Some(false),
+                is_recap: Some(true),
+                still_url: Some("https://example.org/episode.jpg".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        Ok(Response::new(GetAiringScheduleResponse {
+            entries: vec![entry],
+            page: MessageField::some(PageResponse {
+                next_page_token: if req.page.page_token.is_empty() {
+                    "cursor".into()
+                } else {
+                    String::new()
+                },
+                ..Default::default()
+            }),
+            ..Default::default()
+        }))
+    }
+
     async fn get_media<'a>(
         &'a self,
         _ctx: RequestContext,
@@ -141,60 +208,17 @@ impl ViewService for MockPublicApi {
 
     async fn evaluate_smart_view<'a>(
         &'a self,
-        _ctx: RequestContext,
+        ctx: RequestContext,
         request: ServiceRequest<'_, EvaluateSmartViewRequest>,
     ) -> ServiceResult<impl Encodable<EvaluateSmartViewResponse> + Send + use<'a>> {
         let req = request.to_owned_message();
+        self.record_auth(&ctx);
+        self.calls.lock().expect("calls").views.push(req.clone());
         Ok(Response::new(EvaluateSmartViewResponse {
             view_id: req.view_id,
-            title: "Next Up".to_owned(),
-            ..Default::default()
-        }))
-    }
-}
-
-impl PlaybackService for MockPublicApi {
-    unsupported_rpc!(fetch_subtitle, FetchSubtitleRequest, FetchSubtitleResponse);
-    unsupported_rpc!(
-        stop_playback_session,
-        StopPlaybackSessionRequest,
-        StopPlaybackSessionResponse
-    );
-
-    async fn resolve_playback<'a>(
-        &'a self,
-        _ctx: RequestContext,
-        request: ServiceRequest<'_, ResolvePlaybackRequest>,
-    ) -> ServiceResult<impl Encodable<ResolvePlaybackResponse> + Send + use<'a>> {
-        let req = request.to_owned_message();
-        let client = req.client.into_option().expect("client capabilities");
-        let mode = if client.player_engine == "libmpv" {
-            DeliveryMode::DELIVERY_MODE_DIRECT_REDIRECT
-        } else {
-            DeliveryMode::DELIVERY_MODE_LOSSLESS_REMUX
-        };
-        Ok(Response::new(ResolvePlaybackResponse {
-            primary_stream: MessageField::some(MediaStreamDescriptor {
-                stream_url: "https://media.example.org/stream.mkv".to_owned(),
-                container: "mkv".to_owned(),
-                ..Default::default()
-            }),
-            trace: MessageField::some(FallbackTrace {
-                trace_id: "trace-1".to_owned(),
-                selected_mode: EnumValue::from(mode),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }))
-    }
-
-    async fn report_playback_progress<'a>(
-        &'a self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, ReportPlaybackProgressRequest>,
-    ) -> ServiceResult<impl Encodable<ReportPlaybackProgressResponse> + Send + use<'a>> {
-        Ok(Response::new(ReportPlaybackProgressResponse {
-            auto_marked_watched: true,
+            title: "Sequels".into(),
+            degraded: true,
+            items: vec![title(None)],
             ..Default::default()
         }))
     }

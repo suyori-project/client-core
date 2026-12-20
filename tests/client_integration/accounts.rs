@@ -126,12 +126,19 @@ impl ProfileService for MockPublicApi {
 
     async fn update_playback_preferences<'a>(
         &'a self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, UpdatePlaybackPreferencesRequest>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, UpdatePlaybackPreferencesRequest>,
     ) -> ServiceResult<impl Encodable<UpdatePlaybackPreferencesResponse> + Send + use<'a>> {
-        Err::<Response<UpdatePlaybackPreferencesResponse>, _>(ConnectError::unimplemented(
-            "not used in test",
-        ))
+        self.record_auth(&ctx);
+        let request = request.to_owned_message();
+        Ok(Response::new(UpdatePlaybackPreferencesResponse {
+            profile: MessageField::some(Profile {
+                profile_id: request.profile_id,
+                playback_preferences: request.preferences,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }))
     }
 
     async fn start_profile_tracker_o_auth<'a>(
