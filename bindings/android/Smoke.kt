@@ -1,8 +1,13 @@
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
 import java.security.MessageDigest
 import java.util.Base64
 import org.suyori.client.core.*
 
-fun main() {
+fun main(args: Array<String>) {
     val capabilities = androidCapabilitiesJson(
         "device", listOf("hevc"), listOf("aac"), 1080u, 10u, 2u, true, false,
     )
@@ -41,5 +46,129 @@ fun main() {
         queue.complete(movie.idempotencyKey, "")
         check(queue.pendingCount() == 0u)
     }
-    println("Kotlin called the native capability, PKCE and offline replay APIs")
+    val wire = Wire(args.single())
+    wire.preferences()
+    wire.playback(capabilities)
+    wire.acquisition(capabilities)
+    wire.catalog()
+    println("Kotlin verified capabilities, PKCE, offline replay, stream selection, failover, acquisition and catalog APIs")
+}
+
+private class Wire(private val origin: String) {
+    private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+
+    private fun post(request: ConnectRequest): String {
+        check(URI.create(origin).host == "127.0.0.1")
+        val message = HttpRequest.newBuilder(URI.create(origin + request.procedure))
+            .timeout(Duration.ofSeconds(10))
+            .header("Content-Type", "application/json")
+            .header("Connect-Protocol-Version", "1")
+            .header("Authorization", "Bearer wire-fixture")
+            .POST(HttpRequest.BodyPublishers.ofString(request.bodyJson))
+            .build()
+        val result = client.send(message, HttpResponse.BodyHandlers.ofString())
+        check(result.statusCode() == 200)
+        return result.body()
+    }
+
+    fun preferences() {
+        val legacy = """{"profileId":"viewer","playbackPreferences":{"autoSkipIntro":true}}"""
+        check(streamSelectionMode(legacy) == StreamSelectionMode.AUTO_BEST)
+        val change = updateStreamSelectionMode(legacy, StreamSelectionMode.ALWAYS_CHOOSE)
+        val result = post(change)
+        check(result.contains("STREAM_SELECTION_MODE_ALWAYS_CHOOSE"))
+        check(result.contains("\"autoSkipIntro\":true"))
+        val choose = """{"profileId":"viewer","playbackPreferences":{
+            "streamSelectionMode":"STREAM_SELECTION_MODE_ALWAYS_CHOOSE"}}"""
+        check(streamSelectionMode(choose) == StreamSelectionMode.ALWAYS_CHOOSE)
+        check(post(updateStreamSelectionMode(choose, StreamSelectionMode.AUTO_BEST))
+            .contains("STREAM_SELECTION_MODE_AUTO_BEST"))
+    }
+
+    fun playback(capabilities: String) {
+        PlaybackAttempt("viewer", "media", "episode", capabilities, 2u).use { attempt ->
+            val list = attempt.listPlaybackOptions(true)
+            check(list.procedure.endsWith("/ListPlaybackOptions"))
+            check(list.bodyJson.contains("\"bypassDiscoveryCache\":true"))
+            val options = playbackOptions(post(list))
+            val first = options.first()
+            check(first.predictedMode == Delivery.DIRECT_REDIRECT)
+            check(first.perEpisodeSizeBytes == 5_000_000_001uL && first.isSeasonPack == true)
+            check(first.dolbyVisionHdr10Fallback == true && first.audioLanguages == listOf("ja", "en"))
+            check(first.mergedIndexerIds == listOf("i1", "i2"))
+            check(options.last().acquisitionAllowed && options.last().cacheProgress?.progressPercent == 12u)
+            check(runCatching { attempt.pollCacheProgress() }.exceptionOrNull() is BridgeException.Protocol)
+            val resolve = attempt.resolvePlayback(first.optionId, false, false)
+            check(resolve.bodyJson.contains("\"preferredOptionId\":\"a\""))
+            check(resolve.bodyJson.contains("\"maxBitDepth\":10"))
+            val session = attempt.acceptPlayback(post(resolve)).use { result ->
+                check(result.cacheProgress() == null && result.selectedOptionId() == "a")
+                check(result.playbackJson()?.contains("\"container\":\"mkv\"") == true)
+                checkNotNull(result.sessionId())
+            }
+            val retry = attempt.reportPlaybackFailureAndFailover(session, PlaybackFailureReason.DECODE)
+            check(retry.bodyJson.contains("PLAYBACK_FAILURE_REASON_DECODE"))
+            val second = attempt.acceptFailover(post(retry)).use { checkNotNull(it.sessionId()) }
+            val last = attempt.reportPlaybackFailureAndFailover(second, PlaybackFailureReason.TIMEOUT)
+            check(last.bodyJson.contains("\"excludeOptionIds\":[\"a\"]"))
+            val third = attempt.acceptFailover(post(last)).use { checkNotNull(it.sessionId()) }
+            val exhausted = runCatching {
+                attempt.reportPlaybackFailureAndFailover(third, PlaybackFailureReason.UNSUPPORTED)
+            }
+            check(exhausted.exceptionOrNull() is BridgeException.FailoverExhausted)
+            check(post(checkNotNull(attempt.stopPlaybackSession())).contains("\"released\":true"))
+            check(attempt.stopPlaybackSession() == null)
+        }
+    }
+
+    fun acquisition(capabilities: String) {
+        PlaybackAttempt("viewer", "movie", null, capabilities, 0u).use { attempt ->
+            val start = attempt.resolvePlayback("later", true, false)
+            check(!start.bodyJson.contains("canonicalEpisodeId"))
+            val delay = attempt.acceptPlayback(post(start)).use { result ->
+                check(result.playbackJson() == null && result.sessionId() == null)
+                check(checkNotNull(result.acquisitionExpiresAtMs()) > System.currentTimeMillis())
+                val progress = checkNotNull(result.cacheProgress())
+                check(progress.state == CacheState.QUEUED && progress.progressPercent == null)
+                progress.retryAfterSeconds
+            }
+            Thread.sleep(delay.toLong() * 1000L)
+            val poll = attempt.pollCacheProgress()
+            check(poll.bodyJson.contains("acquisitionSessionId") && !poll.bodyJson.contains("acquireUncached"))
+            attempt.acceptPlayback(post(poll)).use { result ->
+                check(result.cacheProgress()?.state == CacheState.READY)
+                check(result.selectedOptionId() == "later" && result.sessionId() != null)
+            }
+            post(checkNotNull(attempt.stopPlaybackSession()))
+        }
+        PlaybackAttempt("viewer", "media", "episode", capabilities, 1u).use { attempt ->
+            attempt.acceptPlayback(post(attempt.resolvePlayback("later", true, false))).close()
+            val stop = checkNotNull(attempt.stopPlaybackSession())
+            check(stop.bodyJson.contains("\"playbackSessionId\":\"reservation\""))
+            post(stop)
+        }
+    }
+
+    fun catalog() {
+        AiringSchedule(123L, 86400000L, MediaDomain.ANIME, "viewer").use { window ->
+            val first = window.decodePage(post(window.getAiringSchedule(null, 0u)))
+            val episode = first.entries.single()
+            check(episode.airedAtMs == 123L && episode.episodeId == "episode")
+            check(episode.isFiller == false && episode.isRecap == true)
+            check(episode.media.domain == MediaDomain.ANIME)
+            check(episode.media.membership?.status == WatchStatus.WATCHING)
+            check(episode.media.membership?.progressCount == 4u)
+            val next = window.getAiringSchedule(first.nextPageToken, 1u)
+            check(window.decodePage(post(next)).nextPageToken.isEmpty())
+        }
+        AiringSchedule(123L, 86400000L, null, null).use { window ->
+            val result = window.decodePage(post(window.getAiringSchedule(null, 0u)))
+            check(result.entries.single().media.membership == null)
+        }
+        SequelsYouMissed("viewer", "local-sequels").use { view ->
+            val result = view.decodePage(post(view.sequelsYouMissed(null, 20u)))
+            check(result.viewId == "local-sequels" && result.degraded)
+            check(result.items.single().mediaId == "media")
+        }
+    }
 }

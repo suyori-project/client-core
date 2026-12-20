@@ -21,12 +21,14 @@
 pub use suyori_contracts;
 
 pub mod capabilities;
+pub mod catalog;
 #[cfg(feature = "native-http")]
 pub mod client;
 pub mod error;
 #[cfg(feature = "native-http")]
 pub mod native;
 pub mod offline_queue;
+pub mod playback;
 pub mod session;
 pub mod watch_together;
 

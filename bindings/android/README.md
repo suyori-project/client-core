@@ -17,4 +17,24 @@ cargo run --locked --no-default-features --features bindgen --bin uniffi-bindgen
 - Keep a `Pkce` instance through one browser sign-in. Pass `challenge()` and method `S256` to `BeginLogin`. Verify the callback state, use `verifier()` in `FinishLogin` and close the instance.
 - Create `OfflineQueue(null)` or restore an account's protected snapshot. After `enqueueProgress`, persist `snapshot()`. For each `ready()` request, POST `bodyJson` to `procedure` on the authenticated endpoint and call `complete(idempotencyKey, code)`. Use an empty code on success, the Connect error code for rejection or `unavailable` on disconnection. Persist the snapshot again. `pendingCount()` includes delayed retries.
 
-Run `bash test-kotlin.sh` on Linux with a JDK, Kotlin compiler and JNA to build the library and exercise the generated interface. Set `JNA_JAR` if the jar is outside `/usr/share/java/jna.jar`. The adapter has its own lockfile and license policy. Run `cargo deny check` here to check its runtime and generator.
+## Stream selection and playback
+
+Each `ConnectRequest` provides a procedure and a ProtoJSON body. POST `bodyJson` to `procedure` on the app's authenticated HTTPS origin, using `Content-Type: application/json` and `Connect-Protocol-Version: 1`. Pass only successful response bodies to the matching decoder. Keep requests, responses and player credentials out of logs.
+
+Read `streamSelectionMode(profileJson)` from one Profile. To change the setting, send `updateStreamSelectionMode(profileJson, mode)` with the latest copy of that profile.
+
+Create a `PlaybackAttempt(profileId, mediaId, episodeId, capabilitiesJson, maxFailovers)` for one user action. Use null for the episode on movies. Serialize operations on the object and keep it alive through cleanup.
+
+- For Versions or `ALWAYS_CHOOSE`, send `listPlaybackOptions(false)` and decode with `playbackOptions`. A listing never starts acquisition or playback.
+- Send `resolvePlayback(optionId, false, false)` for a selection or pass null as the option for `AUTO_BEST`. Use `acceptPlayback` on the response. Call `playbackJson()` on the result for the existing player and retain `sessionId()` for player events. Close each result after use.
+- For an explicit Cache & Play action on a permitted option, set the second argument to true. Observe `cacheProgress()` on each result. For `QUEUED` or `CACHING`, wait at least `retryAfterSeconds` and send `pollCacheProgress()` before `acquisitionExpiresAtMs()`. Apply the response with `acceptPlayback`. On a transient poll error, call `pollFailed()` and wait again. Stop polling on `READY`, `FAILED` or expiry.
+- After a player failure, send `reportPlaybackFailureAndFailover(sessionId, reason)` and apply `acceptFailover` to the replacement. On a server `failed_precondition` response, call `noReplacement()`. On a local `BridgeException.FailoverExhausted`, release the final stream.
+- For release or cancellation, send the request returned by `stopPlaybackSession()` when non-null. Keep that request available for retry until cleanup succeeds. Closing a UniFFI object alone sends no HTTP request.
+
+## Calendar and discovery
+
+Use `AiringSchedule(startMs, endMs, domain, profileId)` with UTC Unix milliseconds and an exclusive end. A null domain includes Anime and Show. A null profile omits library overlays. Use `SequelsYouMissed(profileId, viewId)` with the configured SmartView ID. Send `getAiringSchedule(null, 0u)` or `sequelsYouMissed(null, 0u)` on the corresponding object and call its `decodePage`. Reuse the object with each nonempty `nextPageToken`.
+
+## Verification
+
+Run `bash test-kotlin.sh` on Linux with a JDK, Kotlin compiler and JNA. It builds the native library, generates the bindings, and calls an ephemeral loopback ConnectRPC test server from the Kotlin consumer. Set `JNA_JAR` if the jar is outside `/usr/share/java/jna.jar`. Run `cargo deny --all-features check` here to check the adapter and generator.

@@ -60,6 +60,26 @@ pub enum ClientCoreError {
     #[error("invalid offline mutation")]
     InvalidMutation,
 
+    /// The action or returned session is inconsistent with this attempt.
+    #[error("invalid playback state")]
+    InvalidPlayback,
+
+    /// The current playback attempt has used all permitted retries.
+    #[error("playback retry limit reached")]
+    FailoverExhausted,
+
+    /// Wait until the server-specified retry interval has passed.
+    #[error("acquisition poll is not due yet")]
+    PollTooSoon,
+
+    /// The server reservation has expired.
+    #[error("acquisition expired")]
+    AcquisitionExpired,
+
+    /// A schedule or view does not match its requested scope.
+    #[error("invalid catalog request or response")]
+    InvalidCatalog,
+
     /// ConnectRPC client call failed.
     #[cfg(feature = "native-http")]
     #[error("RPC error: {0}")]

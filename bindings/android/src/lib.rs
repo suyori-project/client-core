@@ -13,7 +13,13 @@ use client::capabilities::{ClientCapabilitiesBuilder, android_media3};
 use client::session::PkcePair;
 use client::suyori_contracts::suyori::common::v1::HdrProfile;
 
+mod catalog;
+mod discovery;
+mod playback;
 mod queue;
+pub use catalog::*;
+pub use discovery::*;
+pub use playback::*;
 pub use queue::{OfflineQueue, ReplayRequest};
 
 uniffi::setup_scaffolding!();
@@ -30,6 +36,18 @@ pub enum BridgeError {
     /// Offline queue snapshot or mutation is invalid.
     #[error("invalid offline queue")]
     Queue,
+    /// Invalid request, response or playback state.
+    #[error("invalid RPC data or state")]
+    Protocol,
+    /// Release the last session and stop automatic retries.
+    #[error("playback retry limit reached")]
+    FailoverExhausted,
+    /// The pending acquisition has expired.
+    #[error("reservation expired")]
+    AcquisitionExpired,
+    /// Wait for the minimum server retry interval.
+    #[error("poll is not due yet")]
+    PollTooSoon,
 }
 
 /// A single OAuth login attempt. Keep this object in memory through the callback.
@@ -99,4 +117,38 @@ pub fn android_capabilities_json(
         .supports_embedded_fonts(supports_embedded_fonts && supports_ass)
         .build();
     serde_json::to_string(&capabilities).map_err(|_| BridgeError::Capabilities)
+}
+
+/// A unary Connect request for the app's authenticated HTTPS transport.
+/// Never log the request body. It may contain an opaque session identifier.
+#[derive(uniffi::Record)]
+pub struct ConnectRequest {
+    /// Absolute path on the trusted API origin.
+    pub procedure: String,
+    /// Protobuf JSON serialized by the Rust SDK.
+    pub body_json: String,
+}
+
+impl ConnectRequest {
+    fn new(procedure: &str, body: &impl serde::Serialize) -> Result<Self, BridgeError> {
+        Ok(Self {
+            procedure: format!("/suyori.api.v1.{procedure}"),
+            body_json: serde_json::to_string(body).map_err(|_| BridgeError::Protocol)?,
+        })
+    }
+}
+
+fn decode<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, BridgeError> {
+    serde_json::from_str(body).map_err(|_| BridgeError::Protocol)
+}
+
+impl From<client::ClientCoreError> for BridgeError {
+    fn from(error: client::ClientCoreError) -> Self {
+        match error {
+            client::ClientCoreError::FailoverExhausted => Self::FailoverExhausted,
+            client::ClientCoreError::AcquisitionExpired => Self::AcquisitionExpired,
+            client::ClientCoreError::PollTooSoon => Self::PollTooSoon,
+            _ => Self::Protocol,
+        }
+    }
 }

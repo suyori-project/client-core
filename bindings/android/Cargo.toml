@@ -21,6 +21,7 @@ required-features = ["bindgen"]
 
 [dependencies]
 client = { version = "0.1.0", package = "suyori-client-core", path = "../..", default-features = false }
+serde = "1"
 serde_json = "1"
 thiserror = "2"
 time = "0.3"

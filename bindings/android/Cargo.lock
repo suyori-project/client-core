@@ -965,6 +965,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 name = "suyori-android-bindings"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
  "suyori-client-core",
  "thiserror",
@@ -991,7 +992,7 @@ dependencies = [
 [[package]]
 name = "suyori-contracts"
 version = "0.1.0"
-source = "git+https://github.com/suyori-project/sdk-rust?rev=df54ad80fbcccd8d5822c88670abd6800d824b43#df54ad80fbcccd8d5822c88670abd6800d824b43"
+source = "git+https://github.com/suyori-project/sdk-rust?rev=f2deb85345679ed53352d5b0cf6e57e44abe9209#f2deb85345679ed53352d5b0cf6e57e44abe9209"
 dependencies = [
  "buffa",
  "buffa-types",
