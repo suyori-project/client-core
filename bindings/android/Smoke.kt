@@ -15,6 +15,35 @@ fun main(args: Array<String>) {
     check(capabilities.contains("\"hevc\"") && capabilities.contains("\"ass\""))
     check(!capabilities.contains("\"av1\""))
     check(!capabilities.contains("\"supportsEmbeddedFonts\":true"))
+    check(!capabilities.contains("\"supportsDirectRedirect\":true"))
+    check(capabilities.contains("\"supportedSubtitleRenderers\""))
+
+    val probed = androidCapabilitiesJsonFromProbe(
+        AndroidCapabilitiesProbe(
+            clientId = "device-v2",
+            videoCodecs = listOf("hevc", "av1"),
+            audioCodecs = listOf("flac", "opus"),
+            maxHeight = 2160u,
+            maxBitDepth = 10u,
+            maxAudioChannels = 6u,
+            supportsAss = true,
+            supportsEmbeddedFonts = true,
+            supportsWebgpu = false,
+            supplementalVideoCodecs = listOf("av1"),
+            supplementalAudioCodecs = listOf("flac"),
+            supportedSubtitleRenderers = listOf("libass", "pgs"),
+            supportsToneMapping = true,
+        )
+    )
+    check(probed.contains("\"supportsToneMapping\":true"))
+    check(probed.contains("\"supplementalVideoCodecs\":[\"av1\"]"))
+    check(resolveMediaUrl("https://suyori.example.org/api", "/media/streams/abc") == "https://suyori.example.org/media/streams/abc")
+    check(runCatching { resolveMediaUrl("https://suyori.example.org", "https://cdn.example.org/media/abc") }.exceptionOrNull() is BridgeException.Protocol)
+
+    val link = decodeTrackerLink("""{"pluginId":"p1","pluginDisplayName":"Custom Tracker","accountHandle":"user"}""")
+    check(link.pluginDisplayName == "Custom Tracker")
+    val conflict = decodeSyncConflict("""{"conflictId":"c1","pluginId":"p1","fieldName":"score","localValue":"8","remoteValue":"9"}""")
+    check(conflict.pluginDisplayName == "p1")
 
     Pkce().use { login ->
         val bytes = MessageDigest.getInstance("SHA-256").digest(login.verifier().toByteArray())
@@ -92,7 +121,7 @@ private class Wire(private val origin: String) {
             check(list.bodyJson.contains("\"bypassDiscoveryCache\":true"))
             val options = playbackOptions(post(list))
             val first = options.first()
-            check(first.predictedMode == Delivery.DIRECT_REDIRECT)
+            check(first.predictedMode == Delivery.DIRECT_STREAM)
             check(first.perEpisodeSizeBytes == 5_000_000_001uL && first.isSeasonPack == true)
             check(first.dolbyVisionHdr10Fallback == true && first.audioLanguages == listOf("ja", "en"))
             check(first.mergedIndexerIds == listOf("i1", "i2"))
@@ -104,11 +133,16 @@ private class Wire(private val origin: String) {
             val session = attempt.acceptPlayback(post(resolve)).use { result ->
                 check(result.cacheProgress() == null && result.selectedOptionId() == "a")
                 check(result.playbackJson()?.contains("\"container\":\"mkv\"") == true)
+                check(result.resolvedPlaybackJson(origin)?.contains("$origin/media/streams/session-a") == true)
                 checkNotNull(result.sessionId())
             }
+            attempt.recordPosition(321.5)
+            attempt.recordTracks("ja", "en", "sub-1")
             val retry = attempt.reportPlaybackFailureAndFailover(session, PlaybackFailureReason.DECODE)
             check(retry.bodyJson.contains("PLAYBACK_FAILURE_REASON_DECODE"))
             val second = attempt.acceptFailover(post(retry)).use { checkNotNull(it.sessionId()) }
+            val preserved = attempt.continuation()
+            check(preserved.positionSeconds == 321.5 && preserved.audioLanguage == "ja" && preserved.subtitleTrackId == "sub-1")
             val last = attempt.reportPlaybackFailureAndFailover(second, PlaybackFailureReason.TIMEOUT)
             check(last.bodyJson.contains("\"excludeOptionIds\":[\"a\"]"))
             val third = attempt.acceptFailover(post(last)).use { checkNotNull(it.sessionId()) }

@@ -7,7 +7,7 @@ use suyori_contracts::suyori::api::v1::{
 use suyori_contracts::suyori::common::v1::CacheState;
 use time::{Duration, OffsetDateTime};
 
-use super::{PlaybackTarget, StreamChoice};
+use super::{PlaybackContinuation, PlaybackTarget, StreamChoice};
 use crate::ClientCoreError::{self, InvalidPlayback};
 use crate::session::proto_timestamp_to_offset_datetime;
 
@@ -36,6 +36,7 @@ pub struct PlaybackAttempt {
     target: PlaybackTarget,
     max_failovers: u8,
     excluded: Vec<String>,
+    continuation: PlaybackContinuation,
     state: State,
 }
 
@@ -46,8 +47,30 @@ impl PlaybackAttempt {
             target,
             max_failovers,
             excluded: Vec::new(),
+            continuation: PlaybackContinuation::default(),
             state: State::New,
         }
+    }
+
+    /// Record the latest confirmed playback position to preserve across failover.
+    pub fn record_position(&mut self, position_seconds: f64) -> Result<(), ClientCoreError> {
+        self.continuation.record_position(position_seconds)
+    }
+
+    /// Record the active audio and subtitle selections to preserve across failover.
+    pub fn record_tracks(
+        &mut self,
+        audio_language: Option<&str>,
+        subtitle_language: Option<&str>,
+        subtitle_track_id: Option<&str>,
+    ) {
+        self.continuation
+            .record_tracks(audio_language, subtitle_language, subtitle_track_id);
+    }
+
+    /// Position and track selection context preserved across failover replacements.
+    pub fn continuation(&self) -> &PlaybackContinuation {
+        &self.continuation
     }
 
     /// Prepare the initial resolve once. Only explicit Cache & Play may reserve media.

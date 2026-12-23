@@ -13,7 +13,8 @@ use super::SuyoriClient;
 use crate::ClientCoreError;
 use crate::catalog::{AiringSchedule, SequelsYouMissed};
 use crate::playback::{
-    PlaybackAttempt, PlaybackTarget, StreamChoice, update_stream_selection_mode,
+    PlaybackAttempt, PlaybackTarget, StreamChoice, resolve_playback_media_urls,
+    update_stream_selection_mode,
 };
 
 impl<T> SuyoriClient<T>
@@ -79,7 +80,7 @@ where
         request: ResolvePlaybackRequest,
     ) -> Result<ResolvePlaybackResponse, ClientCoreError> {
         let polling = request.acquisition_session_id.is_some();
-        let playback = match self.playback().resolve_playback(request).await {
+        let mut playback = match self.playback().resolve_playback(request).await {
             Ok(result) => result.into_owned(),
             Err(error) => {
                 if polling
@@ -98,7 +99,28 @@ where
             }
         };
         attempt.accept_playback(&playback, OffsetDateTime::now_utc())?;
+        self.resolve_response_urls(attempt, &mut playback)?;
         Ok(playback)
+    }
+
+    fn resolve_response_urls(
+        &self,
+        attempt: &mut PlaybackAttempt,
+        playback: &mut ResolvePlaybackResponse,
+    ) -> Result<(), ClientCoreError> {
+        let base_url = self.config.base_uri().to_string();
+        if let Err(err) = resolve_playback_media_urls(&base_url, playback) {
+            if let Some(session_id) = playback
+                .primary_stream
+                .as_option()
+                .map(|s| s.session_id.clone())
+                .filter(|s| !s.trim().is_empty())
+            {
+                attempt.retain_stop(session_id);
+            }
+            return Err(err);
+        }
+        Ok(())
     }
 
     /// Replace a failed session once per player error. On local exhaustion,
@@ -116,7 +138,7 @@ where
             }
             result => result?,
         };
-        let playback = match self.playback().report_playback_failure(report).await {
+        let mut playback = match self.playback().report_playback_failure(report).await {
             Ok(result) => result
                 .into_owned()
                 .playback
@@ -129,6 +151,7 @@ where
             Err(error) => return Err(rpc_error(error)),
         };
         attempt.accept_playback(&playback, OffsetDateTime::now_utc())?;
+        self.resolve_response_urls(attempt, &mut playback)?;
         Ok(playback)
     }
 

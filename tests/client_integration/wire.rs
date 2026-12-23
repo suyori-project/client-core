@@ -136,6 +136,31 @@ async fn exercise_playback(client: &SuyoriClient<HttpClient>, mock: &MockPublicA
         .await
         .expect("selected");
     assert_eq!(first.selected_option_id, "a");
+    let expected_origin = client.config().base_uri().to_string();
+    let expected_prefix = format!(
+        "{}/media/streams/session-a",
+        expected_origin.trim_end_matches('/')
+    );
+    assert_eq!(first.primary_stream.stream_url, expected_prefix);
+    assert_eq!(
+        first.subtitles[0].url.as_deref(),
+        Some(
+            format!(
+                "{}/media/assets/sub-a.ass",
+                expected_origin.trim_end_matches('/')
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(
+        first.font_urls,
+        vec![format!(
+            "{}/media/assets/shared.ttf",
+            expected_origin.trim_end_matches('/')
+        )]
+    );
+    attempt.record_position(142.0).expect("record position");
+    attempt.record_tracks(Some("ja"), Some("en"), Some("sub-a"));
     let second = client
         .report_playback_failure_and_failover(
             &mut attempt,
@@ -145,6 +170,19 @@ async fn exercise_playback(client: &SuyoriClient<HttpClient>, mock: &MockPublicA
         .await
         .expect("first retry");
     assert_eq!(second.selected_option_id, "b");
+    assert_eq!(
+        second.primary_stream.stream_url,
+        format!(
+            "{}/media/streams/session-b",
+            expected_origin.trim_end_matches('/')
+        )
+    );
+    assert_eq!(attempt.continuation().position_seconds, 142.0);
+    assert_eq!(attempt.continuation().audio_language.as_deref(), Some("ja"));
+    assert_eq!(
+        attempt.continuation().subtitle_track_id.as_deref(),
+        Some("sub-a")
+    );
     let last = client
         .report_playback_failure_and_failover(
             &mut attempt,

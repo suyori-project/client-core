@@ -333,3 +333,37 @@ fn inconsistent_cache_responses_are_never_playable() {
         );
     }
 }
+
+#[test]
+fn preserves_position_and_track_selection_across_failover() {
+    let mut action = attempt(Some("e"));
+    action
+        .resolve_playback(StreamChoice::AutoBest, false)
+        .expect("start");
+    action
+        .accept_playback(&playback("a", "s1"), NOW)
+        .expect("playing");
+    assert!(action.record_position(-1.0).is_err());
+    assert!(action.record_position(f64::NAN).is_err());
+    assert!(action.record_position(f64::INFINITY).is_err());
+    action.record_position(742.5).expect("position");
+    action.record_tracks(Some("ja"), Some(" en "), Some("sub-7"));
+
+    action
+        .report_playback_failure_and_failover("s1", PlaybackFailureReason::Transport)
+        .expect("failover");
+    action
+        .accept_playback(&playback("b", "s2"), NOW)
+        .expect("replaced");
+
+    let cont = action.continuation();
+    assert_eq!(cont.position_seconds, 742.5);
+    assert_eq!(cont.audio_language.as_deref(), Some("ja"));
+    assert_eq!(cont.subtitle_language.as_deref(), Some("en"));
+    assert_eq!(cont.subtitle_track_id.as_deref(), Some("sub-7"));
+
+    action.record_tracks(Some(" "), None, Some(""));
+    assert_eq!(action.continuation().audio_language, None);
+    assert_eq!(action.continuation().subtitle_language, None);
+    assert_eq!(action.continuation().subtitle_track_id, None);
+}

@@ -31,6 +31,8 @@ jobs:
         run: |
           cargo clippy --all-targets --locked --no-default-features -- -D warnings
           cargo test --no-default-features --locked
+      - name: Enforce provider-agnosticism
+        run: cargo test --no-default-features --locked --test provider_agnosticism
       - name: Check Android adapter and Kotlin generator
         working-directory: bindings/android
         run: |

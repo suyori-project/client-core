@@ -25,7 +25,7 @@ http = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-suyori-contracts = { version = "0.1.0", git = "https://github.com/suyori-project/sdk-rust", rev = "1acbcdaa8c6d8e798b0fc88a72621e85e10c3023", default-features = false, features = ["json"] }
+suyori-contracts = { version = "0.1.0", git = "https://github.com/suyori-project/sdk-rust", rev = "e7c42876aa38ca6583b03836f752f16bc0d8e273", default-features = false, features = ["json"] }
 thiserror = "2"
 time = { version = "0.3", features = ["serde-well-known", "formatting", "parsing"] }
 uuid = { version = "1", features = ["v7", "serde"] }

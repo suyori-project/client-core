@@ -12,6 +12,9 @@ use time::OffsetDateTime;
 use crate::ClientCoreError::{self, InvalidCatalog};
 use crate::session::proto_timestamp_to_offset_datetime;
 
+mod display;
+pub use display::{sync_conflict_display_name, tracker_link_display_name};
+
 #[cfg(test)]
 mod tests;
 

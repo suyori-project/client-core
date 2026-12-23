@@ -148,10 +148,8 @@ pub async fn direct(api: &Api, media: &Media, caps: ClientCapabilities) -> Gate<
         return Err("source session was not released");
     }
     let mode = stream.delivery_mode;
-    if mode != EnumValue::from(DeliveryMode::DELIVERY_MODE_DIRECT_REDIRECT)
-        && mode != EnumValue::from(DeliveryMode::DELIVERY_MODE_DIRECT_STREAM)
-    {
-        return Err("Core chose a transform for a direct-play fixture");
+    if mode != EnumValue::from(DeliveryMode::DELIVERY_MODE_DIRECT_STREAM) {
+        return Err("Core did not choose server-mediated direct stream delivery");
     }
     if stream.container != "mkv" || stream.video_codec != "hevc" || stream.stream_url.is_empty() {
         return Err("unexpected source format");

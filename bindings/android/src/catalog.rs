@@ -301,3 +301,56 @@ impl SequelsYouMissed {
         })
     }
 }
+
+/// Plugin identity and display label for a linked tracker account.
+#[derive(uniffi::Record)]
+pub struct TrackerLinkInfo {
+    /// Plugin identifier.
+    pub plugin_id: String,
+    /// Human-readable display name (falls back to `plugin_id` when omitted).
+    pub plugin_display_name: String,
+    /// Linked account handle.
+    pub account_handle: String,
+}
+
+/// Plugin identity and display label for a library synchronization conflict.
+#[derive(uniffi::Record)]
+pub struct SyncConflictInfo {
+    /// Conflict identifier.
+    pub conflict_id: String,
+    /// Plugin identifier.
+    pub plugin_id: String,
+    /// Human-readable display name (falls back to `plugin_id` when omitted).
+    pub plugin_display_name: String,
+    /// Conflicting field name.
+    pub field_name: String,
+    /// Local value.
+    pub local_value: String,
+    /// Remote value.
+    pub remote_value: String,
+}
+
+/// Decode a `TrackerLinkSummary` JSON payload exposing `plugin_display_name`.
+#[uniffi::export]
+pub fn decode_tracker_link(link_json: String) -> Result<TrackerLinkInfo, BridgeError> {
+    let link: api::TrackerLinkSummary = decode(&link_json)?;
+    Ok(TrackerLinkInfo {
+        plugin_display_name: catalog::tracker_link_display_name(&link).to_owned(),
+        plugin_id: link.plugin_id,
+        account_handle: link.account_handle,
+    })
+}
+
+/// Decode a `SyncConflict` JSON payload exposing `plugin_display_name`.
+#[uniffi::export]
+pub fn decode_sync_conflict(conflict_json: String) -> Result<SyncConflictInfo, BridgeError> {
+    let conflict: api::SyncConflict = decode(&conflict_json)?;
+    Ok(SyncConflictInfo {
+        plugin_display_name: catalog::sync_conflict_display_name(&conflict).to_owned(),
+        conflict_id: conflict.conflict_id,
+        plugin_id: conflict.plugin_id,
+        field_name: conflict.field_name,
+        local_value: conflict.local_value,
+        remote_value: conflict.remote_value,
+    })
+}

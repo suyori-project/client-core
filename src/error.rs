@@ -64,6 +64,10 @@ pub enum ClientCoreError {
     #[error("invalid playback state")]
     InvalidPlayback,
 
+    /// Media stream or asset URL is not a valid same-origin `/media/` relay URL.
+    #[error("invalid server-mediated media URL")]
+    InvalidMediaUrl,
+
     /// The current playback attempt has used all permitted retries.
     #[error("playback retry limit reached")]
     FailoverExhausted,
