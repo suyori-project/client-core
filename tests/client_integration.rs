@@ -221,7 +221,7 @@ async fn suyori_client_in_memory_exercises_all_seven_services_and_offline_flush(
         .into_owned();
     assert_eq!(
         resolved.trace.into_option().expect("trace").selected_mode,
-        EnumValue::from(DeliveryMode::DELIVERY_MODE_DIRECT_REDIRECT)
+        EnumValue::from(DeliveryMode::DELIVERY_MODE_DIRECT_STREAM)
     );
 
     // 6. LibraryService via OfflineProgressQueue::flush_offline_queue

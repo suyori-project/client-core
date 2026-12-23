@@ -111,7 +111,7 @@ pub enum Availability {
 pub enum Delivery {
     /// No prediction.
     Unknown,
-    /// Direct redirect.
+    /// Deprecated: Core exclusively emits DirectStream via the `/media/` relay.
     DirectRedirect,
     /// Direct stream.
     DirectStream,
@@ -216,6 +216,7 @@ impl TryFrom<api::RankedStreamOption> for StreamOption {
                 _ => Availability::Unknown,
             },
             predicted_mode: match item.predicted_mode.as_known() {
+                #[allow(deprecated)]
                 Some(common::DeliveryMode::DirectRedirect) => Delivery::DirectRedirect,
                 Some(common::DeliveryMode::DirectStream) => Delivery::DirectStream,
                 Some(common::DeliveryMode::LosslessRemux) => Delivery::Remux,

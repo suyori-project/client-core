@@ -6,18 +6,25 @@ use suyori_contracts::suyori::api::v1::{
     StopPlaybackSessionResponse,
 };
 use suyori_contracts::suyori::common::v1::{CacheProgress, CacheState, DolbyVisionProfile};
-use suyori_contracts::suyori::plugin::v1::AvailabilityState;
+use suyori_contracts::suyori::plugin::v1::{AvailabilityState, SubtitleTrack};
 
 fn stream(choice: &str, mode: DeliveryMode) -> ResolvePlaybackResponse {
     ResolvePlaybackResponse {
         selected_option_id: choice.to_owned(),
         primary_stream: MessageField::some(MediaStreamDescriptor {
             session_id: format!("session-{choice}"),
-            stream_url: "https://media.example.org/stream.mkv".into(),
+            stream_url: format!("/media/streams/session-{choice}"),
             container: "mkv".into(),
             delivery_mode: mode.into(),
             ..Default::default()
         }),
+        subtitles: vec![SubtitleTrack {
+            track_id: format!("sub-{choice}"),
+            url: Some(format!("/media/assets/sub-{choice}.ass")),
+            font_urls: vec![format!("/media/assets/font-{choice}.ttf")],
+            ..Default::default()
+        }],
+        font_urls: vec!["/media/assets/shared.ttf".into()],
         trace: MessageField::some(FallbackTrace {
             trace_id: "trace-1".into(),
             selected_mode: mode.into(),
@@ -46,7 +53,7 @@ impl PlaybackService for MockPublicApi {
                 RankedStreamOption {
                     option_id: "a".into(),
                     release_title: "Episode 5".into(),
-                    predicted_mode: DeliveryMode::DirectRedirect.into(),
+                    predicted_mode: DeliveryMode::DirectStream.into(),
                     availability: AvailabilityState::InstantCached.into(),
                     audio_languages: vec!["ja".into(), "en".into()],
                     subtitle_languages: vec!["en".into()],
@@ -105,7 +112,7 @@ impl PlaybackService for MockPublicApi {
         let req = request.to_owned_message();
         self.calls.lock().expect("calls").resolves.push(req.clone());
         let mode = if req.client.player_engine == "libmpv" {
-            DeliveryMode::DirectRedirect
+            DeliveryMode::DirectStream
         } else {
             DeliveryMode::LosslessRemux
         };

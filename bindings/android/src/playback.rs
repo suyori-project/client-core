@@ -21,6 +21,25 @@ pub enum PlaybackFailureReason {
     Timeout,
 }
 
+/// Playback position and track selections preserved across failover replacements.
+#[derive(uniffi::Record)]
+pub struct PlaybackContinuation {
+    /// Last confirmed playback position in seconds.
+    pub position_seconds: f64,
+    /// Selected audio language tag before failover, if any.
+    pub audio_language: Option<String>,
+    /// Selected subtitle language tag before failover, if any.
+    pub subtitle_language: Option<String>,
+    /// Selected subtitle track identifier before failover, if any.
+    pub subtitle_track_id: Option<String>,
+}
+
+/// Resolve a server-mediated `/media/...` URL against the authenticated Suyori server origin.
+#[uniffi::export]
+pub fn resolve_media_url(server_origin: String, url: String) -> Result<String, BridgeError> {
+    playback::resolve_media_url(&server_origin, &url).map_err(Into::into)
+}
+
 /// One title or episode attempt for a single server, account and profile.
 /// Keep the object alive until all HTTP callbacks and cleanup have completed.
 #[derive(uniffi::Object)]
@@ -120,6 +139,38 @@ impl PlaybackAttempt {
         Ok(self.lock()?.poll_failed(OffsetDateTime::now_utc())?)
     }
 
+    /// Record the latest confirmed playback position to preserve across failover.
+    pub fn record_position(&self, position_seconds: f64) -> Result<(), BridgeError> {
+        Ok(self.lock()?.record_position(position_seconds)?)
+    }
+
+    /// Record active audio and subtitle selections to preserve across failover.
+    pub fn record_tracks(
+        &self,
+        audio_language: Option<String>,
+        subtitle_language: Option<String>,
+        subtitle_track_id: Option<String>,
+    ) -> Result<(), BridgeError> {
+        self.lock()?.record_tracks(
+            audio_language.as_deref(),
+            subtitle_language.as_deref(),
+            subtitle_track_id.as_deref(),
+        );
+        Ok(())
+    }
+
+    /// Read the playback position and track selection state preserved across failover.
+    pub fn continuation(&self) -> Result<PlaybackContinuation, BridgeError> {
+        let guard = self.lock()?;
+        let cont = guard.continuation();
+        Ok(PlaybackContinuation {
+            position_seconds: cont.position_seconds,
+            audio_language: cont.audio_language.clone(),
+            subtitle_language: cont.subtitle_language.clone(),
+            subtitle_track_id: cont.subtitle_track_id.clone(),
+        })
+    }
+
     /// Request one replacement, excluding previous failures in this attempt.
     /// On exhaustion call stopPlaybackSession to release the last stream.
     pub fn report_playback_failure_and_failover(
@@ -210,5 +261,21 @@ impl PlaybackResult {
             .is_set()
             .then(|| serde_json::to_string(&self.0).map_err(|_| BridgeError::Protocol))
             .transpose()
+    }
+
+    /// Full ResolvePlayback JSON with relative `/media/...` URLs resolved against
+    /// `server_origin`. Rejects cross-origin or non-`/media/` URLs.
+    pub fn resolved_playback_json(
+        &self,
+        server_origin: String,
+    ) -> Result<Option<String>, BridgeError> {
+        if !self.0.primary_stream.is_set() {
+            return Ok(None);
+        }
+        let mut resolved = self.0.clone();
+        playback::resolve_playback_media_urls(&server_origin, &mut resolved)?;
+        serde_json::to_string(&resolved)
+            .map(Some)
+            .map_err(|_| BridgeError::Protocol)
     }
 }

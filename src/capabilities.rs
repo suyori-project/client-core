@@ -1,8 +1,9 @@
 //! Declarative [`ClientCapabilities`] builders and player presets.
 //!
-//! Clients report their exact container, codec, subtitle, HDR, and redirect capabilities when
-//! calling `PlaybackService.ResolvePlayback`, allowing Suyori Core to select direct playback
-//! whenever possible and plan minimal server-side transforms only when required.
+//! Clients report their exact container, codec, subtitle, HDR, WebGPU, decoder, and tone-mapping
+//! capabilities when calling `PlaybackService.ResolvePlayback`, allowing Suyori Core to select
+//! server-mediated direct playback via `/media/` whenever possible and plan minimal server-side
+//! transforms only when required.
 
 use suyori_contracts::buffa::EnumValue;
 use suyori_contracts::suyori::common::v1::{ClientCapabilities, HdrProfile};
@@ -110,8 +111,51 @@ impl ClientCapabilitiesBuilder {
     }
 
     /// Declare whether the client can follow direct HTTP redirects to media sources.
+    #[deprecated(
+        note = "Core exclusively emits DELIVERY_MODE_DIRECT_STREAM via the same-origin /media/ relay"
+    )]
+    #[allow(deprecated)]
     pub fn supports_direct_redirect(mut self, supported: bool) -> Self {
         self.inner.supports_direct_redirect = supported;
+        self
+    }
+
+    /// Declare whether the client supports WebGPU rendering and WGSL shader pipelines.
+    pub fn supports_webgpu(mut self, supported: bool) -> Self {
+        self.inner.supports_webgpu = supported;
+        self
+    }
+
+    /// Set video codecs decodable client-side via supplemental decoders (e.g. WASM/WGSL).
+    pub fn supplemental_video_codecs(
+        mut self,
+        codecs: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.inner.supplemental_video_codecs = codecs.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Set audio codecs decodable client-side via supplemental decoders (e.g. WASM).
+    pub fn supplemental_audio_codecs(
+        mut self,
+        codecs: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.inner.supplemental_audio_codecs = codecs.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Set available client-side subtitle rendering engines (e.g. `"jassub"`, `"libass"`, `"pgs"`, `"webvtt"`).
+    pub fn supported_subtitle_renderers(
+        mut self,
+        renderers: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.inner.supported_subtitle_renderers = renderers.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Declare whether the client can tone-map HDR/Dolby Vision streams to SDR in real time.
+    pub fn supports_tone_mapping(mut self, supported: bool) -> Self {
+        self.inner.supports_tone_mapping = supported;
         self
     }
 
@@ -137,7 +181,9 @@ pub fn webgpu_jassub(client_id: impl Into<String>) -> ClientCapabilities {
         .max_audio_channels(2)
         .supports_embedded_fonts(true)
         .supports_chapters(true)
-        .supports_direct_redirect(true)
+        .supports_webgpu(true)
+        .supported_subtitle_renderers(["jassub", "webvtt"])
+        .supports_tone_mapping(true)
         .build()
 }
 
@@ -153,7 +199,9 @@ pub fn browser_video_fallback(client_id: impl Into<String>) -> ClientCapabilitie
         .max_audio_channels(2)
         .supports_embedded_fonts(false)
         .supports_chapters(true)
-        .supports_direct_redirect(true)
+        .supports_webgpu(false)
+        .supported_subtitle_renderers(["webvtt"])
+        .supports_tone_mapping(false)
         .build()
 }
 
@@ -179,7 +227,9 @@ pub fn desktop_libmpv(client_id: impl Into<String>) -> ClientCapabilities {
         .supports_custom_headers(true)
         .supports_embedded_fonts(true)
         .supports_chapters(true)
-        .supports_direct_redirect(true)
+        .supports_webgpu(false)
+        .supported_subtitle_renderers(["libass", "pgs", "vobsub", "webvtt"])
+        .supports_tone_mapping(true)
         .build()
 }
 
@@ -203,7 +253,9 @@ pub fn android_media3(client_id: impl Into<String>) -> ClientCapabilities {
         .supports_custom_headers(true)
         .supports_embedded_fonts(false)
         .supports_chapters(true)
-        .supports_direct_redirect(true)
+        .supports_webgpu(false)
+        .supported_subtitle_renderers(["pgs", "webvtt"])
+        .supports_tone_mapping(false)
         .build()
 }
 
@@ -220,6 +272,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(deprecated)]
     fn presets_declare_expected_profiles() {
         let webgpu = webgpu_jassub("web-1");
         assert_eq!(webgpu.client_id, "web-1");
@@ -227,12 +280,23 @@ mod tests {
         assert_eq!(webgpu.player_engine, "webgpu_jassub");
         assert!(supports_ass_subtitles(&webgpu));
         assert!(webgpu.supports_embedded_fonts);
+        assert!(webgpu.supports_webgpu);
+        assert!(webgpu.supports_tone_mapping);
+        assert!(!webgpu.supports_direct_redirect);
+        assert_eq!(
+            webgpu.supported_subtitle_renderers,
+            vec!["jassub", "webvtt"]
+        );
         assert_eq!(webgpu.max_height, 2160);
 
         let fallback = browser_video_fallback("web-fallback");
         assert_eq!(fallback.player_engine, "html5_video");
         assert!(!supports_ass_subtitles(&fallback));
         assert!(!fallback.supports_embedded_fonts);
+        assert!(!fallback.supports_webgpu);
+        assert!(!fallback.supports_tone_mapping);
+        assert!(!fallback.supports_direct_redirect);
+        assert_eq!(fallback.supported_subtitle_renderers, vec!["webvtt"]);
         assert_eq!(fallback.max_height, 1080);
         assert_eq!(
             fallback.hdr_profiles,
@@ -244,6 +308,13 @@ mod tests {
         assert_eq!(desktop.player_engine, "libmpv");
         assert!(desktop.direct_containers.contains(&"mkv".to_owned()));
         assert!(supports_ass_subtitles(&desktop));
+        assert!(!desktop.supports_webgpu);
+        assert!(desktop.supports_tone_mapping);
+        assert!(!desktop.supports_direct_redirect);
+        assert_eq!(
+            desktop.supported_subtitle_renderers,
+            vec!["libass", "pgs", "vobsub", "webvtt"]
+        );
         assert_eq!(desktop.max_audio_channels, 8);
         assert_eq!(desktop.max_bit_depth, 10);
         assert!(
@@ -256,20 +327,35 @@ mod tests {
         assert_eq!(android.platform, "android");
         assert_eq!(android.player_engine, "media3_exoplayer");
         assert!(supports_ass_subtitles(&android));
+        assert!(!android.supports_webgpu);
+        assert!(!android.supports_tone_mapping);
+        assert!(!android.supports_direct_redirect);
+        assert_eq!(android.supported_subtitle_renderers, vec!["pgs", "webvtt"]);
         assert_eq!(android.max_audio_channels, 6);
         assert_eq!(android.max_bit_depth, 10);
         assert!(!android.supports_embedded_fonts);
     }
 
     #[test]
+    #[allow(deprecated)]
     fn builder_customizes_existing_preset() {
         let custom = ClientCapabilitiesBuilder::from_capabilities(browser_video_fallback("kiosk"))
             .max_height(720)
+            .supports_webgpu(true)
+            .supplemental_video_codecs(["hevc", "av1"])
+            .supplemental_audio_codecs(["flac", "ac3"])
+            .supported_subtitle_renderers(["jassub", "pgs"])
+            .supports_tone_mapping(true)
             .supports_direct_redirect(false)
             .build();
 
         assert_eq!(custom.client_id, "kiosk");
         assert_eq!(custom.max_height, 720);
+        assert!(custom.supports_webgpu);
+        assert_eq!(custom.supplemental_video_codecs, vec!["hevc", "av1"]);
+        assert_eq!(custom.supplemental_audio_codecs, vec!["flac", "ac3"]);
+        assert_eq!(custom.supported_subtitle_renderers, vec!["jassub", "pgs"]);
+        assert!(custom.supports_tone_mapping);
         assert!(!custom.supports_direct_redirect);
         assert_eq!(custom.subtitle_formats, vec!["vtt"]);
     }

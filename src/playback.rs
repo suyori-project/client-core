@@ -14,8 +14,15 @@ use suyori_contracts::suyori::common::v1::ClientCapabilities;
 use crate::ClientCoreError;
 
 mod attempt;
+mod continuation;
+mod media_url;
 mod resume;
 pub use attempt::PlaybackAttempt;
+pub use continuation::PlaybackContinuation;
+pub use media_url::{
+    RELAY_MEDIA_PREFIX, is_relative_media_path, resolve_media_url, resolve_playback_media_urls,
+    server_origin,
+};
 pub use resume::{
     ResumeProgress, episode_resume_map, episode_resume_progress, library_resume_progress,
     resume_progress,
