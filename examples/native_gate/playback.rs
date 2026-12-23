@@ -98,7 +98,7 @@ pub async fn lookup(api: &Api) -> Gate<Media> {
         details
             .episodes
             .iter()
-            .find(|ep| ep.episode_ref.episode_number == number)
+            .find(|ep| ep.episode_ref.episode_number == Some(number))
             .map(|ep| ep.episode_ref.canonical_episode_id.clone())
             .ok_or(if number == 1 {
                 "missing first fixture episode"

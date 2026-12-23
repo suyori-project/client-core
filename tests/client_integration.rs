@@ -5,6 +5,7 @@ use suyori_client_core::client::SuyoriClient;
 use suyori_client_core::offline_queue::{
     EpisodeProgressMutation, LibraryUpdateMutation, OfflineProgressQueue, OfflineWatchStatus,
 };
+use suyori_client_core::playback::{episode_resume_progress, library_resume_progress};
 use suyori_client_core::session::{PkcePair, SessionTracker};
 use suyori_client_core::watch_together::{SyncAction, WatchTogetherClockSync};
 use suyori_contracts::buffa::{EnumValue, MessageField};
@@ -17,7 +18,8 @@ use suyori_contracts::suyori::api::v1::{
     BeginDeviceLoginResponse, BeginLoginRequest, BeginLoginResponse, CanonicalMedia,
     CompleteProfileTrackerOAuthRequest, CompleteProfileTrackerOAuthResponse, CreateProfileRequest,
     CreateProfileResponse, CreateWatchTogetherRoomRequest, CreateWatchTogetherRoomResponse,
-    EvaluateSmartViewRequest, EvaluateSmartViewResponse, FinishLoginRequest, FinishLoginResponse,
+    DataPortabilityServiceExt, EvaluateSmartViewRequest, EvaluateSmartViewResponse,
+    ExportUserDataRequest, ExportUserDataResponse, FinishLoginRequest, FinishLoginResponse,
     GetLayoutRequest, GetLayoutResponse, GetLibraryEntryRequest, GetLibraryEntryResponse,
     GetMediaRequest, GetMediaResponse, JoinWatchTogetherRoomRequest, JoinWatchTogetherRoomResponse,
     LeaveWatchTogetherRoomRequest, LeaveWatchTogetherRoomResponse, LibraryEntry, LibraryService,
@@ -99,6 +101,7 @@ async fn suyori_client_in_memory_exercises_all_seven_services_and_offline_flush(
     let router = ViewServiceExt::register(mock.clone(), router);
     let router = PlaybackServiceExt::register(mock.clone(), router);
     let router = WatchTogetherServiceExt::register(mock.clone(), router);
+    let router = DataPortabilityServiceExt::register(mock.clone(), router);
 
     let anon_client = SuyoriClient::in_memory(router).expect("in-memory client");
 
@@ -165,6 +168,19 @@ async fn suyori_client_in_memory_exercises_all_seven_services_and_offline_flush(
         .await
         .expect("get media")
         .into_owned();
+    let ep_resume = episode_resume_progress(&media, Some("ep-01")).expect("episode resume");
+    assert_eq!(ep_resume.position_seconds, 420.0);
+    let lib_resume = library_resume_progress(
+        media
+            .media
+            .as_option()
+            .expect("media")
+            .profile_entry
+            .as_option()
+            .expect("entry"),
+    )
+    .expect("library resume");
+    assert_eq!(lib_resume.position_seconds, 420.0);
     assert_eq!(
         media
             .media
@@ -285,5 +301,36 @@ async fn suyori_client_in_memory_exercises_all_seven_services_and_offline_flush(
             target_rate: 1.0,
             play: true,
         }
+    );
+
+    // 8. DataPortabilityService via SuyoriClient::portability()
+    let mut export_stream = client
+        .portability()
+        .export_user_data(ExportUserDataRequest {
+            profile_id: Some("prof-1".to_owned()),
+            ..Default::default()
+        })
+        .await
+        .expect("export user data");
+    let first_chunk = export_stream
+        .message::<ExportUserDataResponse>()
+        .await
+        .expect("chunk result")
+        .expect("chunk")
+        .to_owned_message();
+    assert_eq!(first_chunk.archive_chunk, b"archive:prof-1");
+    assert!(
+        export_stream
+            .message::<ExportUserDataResponse>()
+            .await
+            .expect("end result")
+            .is_none()
+    );
+    assert!(
+        mock.seen_auth_headers
+            .lock()
+            .expect("headers")
+            .iter()
+            .all(|h| h.as_deref() == Some("Bearer token-abc"))
     );
 }

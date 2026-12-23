@@ -109,3 +109,27 @@ fn unexpected_profile_overlays_and_foreign_views_are_rejected() {
         .is_err()
     );
 }
+
+#[test]
+fn airing_schedule_preserves_episode_zero_distinct_from_unset() {
+    let end = START + Duration::days(1);
+    let window = AiringSchedule::new(START, end, Some(MediaDomain::Anime), None).expect("window");
+    let mut ep_zero = response(title(MediaDomain::Anime, None), "series", START);
+    ep_zero.entries[0]
+        .episode
+        .as_option_mut()
+        .expect("episode")
+        .episode_ref
+        .as_option_mut()
+        .expect("ref")
+        .episode_number = Some(0);
+    let ep_unset = response(title(MediaDomain::Anime, None), "series", START);
+
+    assert!(window.validate(&ep_zero).is_ok());
+    assert!(window.validate(&ep_unset).is_ok());
+    assert_eq!(
+        ep_zero.entries[0].episode.episode_ref.episode_number,
+        Some(0)
+    );
+    assert_eq!(ep_unset.entries[0].episode.episode_ref.episode_number, None);
+}

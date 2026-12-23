@@ -148,8 +148,8 @@ pub struct Airing {
     pub episode_id: String,
     /// Season if applicable.
     pub season_number: Option<u32>,
-    /// Number within the entry or season.
-    pub episode_number: u32,
+    /// Number within the entry or season. Distinguishes episode 0 from unset.
+    pub episode_number: Option<u32>,
     /// Localized episode titles.
     pub titles: Vec<LocalizedTitle>,
     /// UTC airing in Unix milliseconds.
