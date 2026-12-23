@@ -154,6 +154,7 @@ private class Wire(private val origin: String) {
             val first = window.decodePage(post(window.getAiringSchedule(null, 0u)))
             val episode = first.entries.single()
             check(episode.airedAtMs == 123L && episode.episodeId == "episode")
+            check(episode.episodeNumber == 5u)
             check(episode.isFiller == false && episode.isRecap == true)
             check(episode.media.domain == MediaDomain.ANIME)
             check(episode.media.membership?.status == WatchStatus.WATCHING)

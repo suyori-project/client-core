@@ -14,7 +14,14 @@ use suyori_contracts::suyori::common::v1::ClientCapabilities;
 use crate::ClientCoreError;
 
 mod attempt;
+mod resume;
 pub use attempt::PlaybackAttempt;
+pub use resume::{
+    ResumeProgress, episode_resume_map, episode_resume_progress, library_resume_progress,
+    resume_progress,
+};
+#[cfg(test)]
+mod resume_tests;
 #[cfg(test)]
 mod tests;
 

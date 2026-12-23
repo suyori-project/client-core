@@ -1,7 +1,10 @@
 //! Library, catalog, playback and Watch Together fixtures.
 use super::*;
+use suyori_contracts::connectrpc::{InboundStream, ServiceStream, stream_iter};
 use suyori_contracts::suyori::api::v1::{
-    AiringScheduleEntry, GetAiringScheduleRequest, GetAiringScheduleResponse,
+    AiringScheduleEntry, DataPortabilityService, ExportUserDataRequest, ExportUserDataResponse,
+    GetAiringScheduleRequest, GetAiringScheduleResponse, ImportUserDataRequest,
+    ImportUserDataResponse, PlaybackResumeState,
 };
 use suyori_contracts::suyori::common::v1::{EpisodeRef, PageResponse};
 use suyori_contracts::suyori::plugin::v1::EpisodeMetadata;
@@ -134,7 +137,7 @@ impl MediaService for MockPublicApi {
                 episode_ref: MessageField::some(EpisodeRef {
                     canonical_episode_id: "episode".into(),
                     canonical_media_id: "media".into(),
-                    episode_number: 5,
+                    episode_number: Some(5),
                     ..Default::default()
                 }),
                 aired_at: req.start_at,
@@ -172,8 +175,36 @@ impl MediaService for MockPublicApi {
                     domain: EnumValue::from(MediaDomain::MEDIA_DOMAIN_ANIME),
                     ..Default::default()
                 }),
+                profile_entry: MessageField::some(LibraryEntry {
+                    profile_id: req.profile_id,
+                    resume: MessageField::some(PlaybackResumeState {
+                        canonical_episode_id: Some("ep-01".into()),
+                        position_seconds: 420.0,
+                        duration_seconds: 1440.0,
+                        updated_at: Some(Timestamp {
+                            seconds: 1_800_000_000,
+                            nanos: 0,
+                            ..Default::default()
+                        })
+                        .into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
                 ..Default::default()
             }),
+            episode_progress: vec![PlaybackResumeState {
+                canonical_episode_id: Some("ep-01".into()),
+                position_seconds: 420.0,
+                duration_seconds: 1440.0,
+                updated_at: Some(Timestamp {
+                    seconds: 1_800_000_000,
+                    nanos: 0,
+                    ..Default::default()
+                })
+                .into(),
+                ..Default::default()
+            }],
             ..Default::default()
         }))
     }
@@ -278,5 +309,40 @@ impl WatchTogetherService for MockPublicApi {
         _request: ServiceRequest<'_, LeaveWatchTogetherRoomRequest>,
     ) -> ServiceResult<impl Encodable<LeaveWatchTogetherRoomResponse> + Send + use<'a>> {
         Ok(Response::new(LeaveWatchTogetherRoomResponse::default()))
+    }
+}
+
+impl DataPortabilityService for MockPublicApi {
+    async fn export_user_data(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, ExportUserDataRequest>,
+    ) -> ServiceResult<ServiceStream<impl Encodable<ExportUserDataResponse> + Send + use<>>> {
+        self.record_auth(&ctx);
+        let scope = request
+            .to_owned_message()
+            .profile_id
+            .unwrap_or_else(|| "user".to_owned());
+        let payload = format!("archive:{scope}").into_bytes();
+        Ok(Response::new(Box::pin(stream_iter([Ok(
+            ExportUserDataResponse {
+                archive_chunk: payload,
+                ..Default::default()
+            },
+        )]))))
+    }
+
+    async fn import_user_data<'a>(
+        &'a self,
+        ctx: RequestContext,
+        _requests: InboundStream<ImportUserDataRequest>,
+    ) -> ServiceResult<impl Encodable<ImportUserDataResponse> + Send + use<'a>> {
+        self.record_auth(&ctx);
+        Ok(Response::new(ImportUserDataResponse {
+            archive_id: "arch-01".to_owned(),
+            dry_run: true,
+            inserted_records: 3,
+            ..Default::default()
+        }))
     }
 }

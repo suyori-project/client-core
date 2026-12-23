@@ -16,8 +16,8 @@ use suyori_contracts::connectrpc::client::{
 };
 use suyori_contracts::connectrpc::{ConnectRpcService, Protocol, Router};
 use suyori_contracts::suyori::api::v1::{
-    AuthServiceClient, LibraryServiceClient, MediaServiceClient, PlaybackServiceClient,
-    ProfileServiceClient, ViewServiceClient, WatchTogetherServiceClient,
+    AuthServiceClient, DataPortabilityServiceClient, LibraryServiceClient, MediaServiceClient,
+    PlaybackServiceClient, ProfileServiceClient, ViewServiceClient, WatchTogetherServiceClient,
 };
 use time::OffsetDateTime;
 
@@ -39,6 +39,7 @@ pub struct SuyoriClient<T> {
     views: ViewServiceClient<T>,
     playback: PlaybackServiceClient<T>,
     watch_together: WatchTogetherServiceClient<T>,
+    portability: DataPortabilityServiceClient<T>,
 }
 
 impl SuyoriClient<HttpClient> {
@@ -111,6 +112,7 @@ where
             views: ViewServiceClient::new(transport.clone(), config.clone()),
             playback: PlaybackServiceClient::new(transport.clone(), config.clone()),
             watch_together: WatchTogetherServiceClient::new(transport.clone(), config.clone()),
+            portability: DataPortabilityServiceClient::new(transport.clone(), config.clone()),
             transport,
             config,
         }
@@ -184,6 +186,11 @@ where
     /// Access the typed `suyori.api.v1.WatchTogetherService` client.
     pub fn watch_together(&self) -> &WatchTogetherServiceClient<T> {
         &self.watch_together
+    }
+
+    /// Access the typed `suyori.api.v1.DataPortabilityService` client.
+    pub fn portability(&self) -> &DataPortabilityServiceClient<T> {
+        &self.portability
     }
 
     /// Replay every ready mutation in an [`OfflineProgressQueue`] using the appropriate playback or library RPC.
