@@ -13,6 +13,7 @@ fun main(args: Array<String>) {
     )
     check(capabilities.contains("\"maxBitDepth\":10"))
     check(capabilities.contains("\"hevc\"") && capabilities.contains("\"ass\""))
+    check(capabilities.contains("\"hls\""))
     check(!capabilities.contains("\"av1\""))
     check(!capabilities.contains("\"supportsEmbeddedFonts\":true"))
     check(!capabilities.contains("\"supportsDirectRedirect\":true"))
@@ -37,6 +38,7 @@ fun main(args: Array<String>) {
     )
     check(probed.contains("\"supportsToneMapping\":true"))
     check(probed.contains("\"supplementalVideoCodecs\":[\"av1\"]"))
+    check(probed.contains("\"hls\""))
     check(resolveMediaUrl("https://suyori.example.org/api", "/media/streams/abc") == "https://suyori.example.org/media/streams/abc")
     check(runCatching { resolveMediaUrl("https://suyori.example.org", "https://cdn.example.org/media/abc") }.exceptionOrNull() is BridgeException.Protocol)
 
