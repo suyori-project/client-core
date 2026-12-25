@@ -208,7 +208,7 @@ pub fn browser_video_fallback(client_id: impl Into<String>) -> ClientCapabilitie
 /// Preset for a Desktop client backed by `libmpv` with full container, HDR, and ASS fidelity.
 pub fn desktop_libmpv(client_id: impl Into<String>) -> ClientCapabilities {
     ClientCapabilitiesBuilder::new(client_id, "desktop", "libmpv")
-        .direct_containers(["mkv", "mp4", "webm", "ts", "m2ts", "avi", "mov"])
+        .direct_containers(["mkv", "mp4", "webm", "ts", "m2ts", "avi", "mov", "hls"])
         .video_codecs(["av1", "hevc", "h264", "vp9", "mpeg2"])
         .audio_codecs([
             "flac", "opus", "aac", "ac3", "eac3", "dts", "truehd", "pcm", "vorbis", "mp3",
@@ -236,7 +236,7 @@ pub fn desktop_libmpv(client_id: impl Into<String>) -> ClientCapabilities {
 /// Preset for an Android / Android TV client backed by Jetpack Media3 ExoPlayer.
 pub fn android_media3(client_id: impl Into<String>) -> ClientCapabilities {
     ClientCapabilitiesBuilder::new(client_id, "android", "media3_exoplayer")
-        .direct_containers(["mkv", "mp4", "webm", "ts"])
+        .direct_containers(["mkv", "mp4", "webm", "ts", "hls"])
         .video_codecs(["av1", "hevc", "h264", "vp9"])
         .audio_codecs(["aac", "opus", "ac3", "eac3", "flac", "mp3"])
         .subtitle_formats(["ass", "ssa", "srt", "vtt", "pgs"])
@@ -307,6 +307,7 @@ mod tests {
         assert_eq!(desktop.platform, "desktop");
         assert_eq!(desktop.player_engine, "libmpv");
         assert!(desktop.direct_containers.contains(&"mkv".to_owned()));
+        assert!(desktop.direct_containers.contains(&"hls".to_owned()));
         assert!(supports_ass_subtitles(&desktop));
         assert!(!desktop.supports_webgpu);
         assert!(desktop.supports_tone_mapping);
@@ -326,6 +327,8 @@ mod tests {
         let android = android_media3("android-tv-1");
         assert_eq!(android.platform, "android");
         assert_eq!(android.player_engine, "media3_exoplayer");
+        assert!(android.direct_containers.contains(&"mkv".to_owned()));
+        assert!(android.direct_containers.contains(&"hls".to_owned()));
         assert!(supports_ass_subtitles(&android));
         assert!(!android.supports_webgpu);
         assert!(!android.supports_tone_mapping);
@@ -358,5 +361,28 @@ mod tests {
         assert!(custom.supports_tone_mapping);
         assert!(!custom.supports_direct_redirect);
         assert_eq!(custom.subtitle_formats, vec!["vtt"]);
+    }
+
+    #[test]
+    fn native_presets_advertise_hls_without_duplicates() {
+        for (name, caps) in [
+            ("desktop_libmpv", desktop_libmpv("desktop-hls")),
+            ("android_media3", android_media3("android-hls")),
+        ] {
+            let hls_count = caps
+                .direct_containers
+                .iter()
+                .filter(|container| container.as_str() == "hls")
+                .count();
+            assert_eq!(hls_count, 1, "{name} should advertise hls exactly once");
+
+            let unique: std::collections::BTreeSet<&str> =
+                caps.direct_containers.iter().map(String::as_str).collect();
+            assert_eq!(
+                unique.len(),
+                caps.direct_containers.len(),
+                "{name} direct_containers must not contain duplicates"
+            );
+        }
     }
 }
